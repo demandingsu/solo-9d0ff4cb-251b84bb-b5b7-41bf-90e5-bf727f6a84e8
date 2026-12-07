@@ -9,6 +9,16 @@
     最多 32 根横杆，每根杆至多下挂两根杆，全部挂法须连成一棵树。
   </p>
 
+  <a class="rope-entry" href="{{ url_for('rope_view') }}">
+    <span class="rope-entry-text">
+      <strong>裁绳与橱窗高度测算 →</strong>
+      <span>沿用本页<strong>已保存</strong>的横杆挂法：填每条下挂绳可剪长度范围、每根杆连纸饰向下占的高度与统一净距（均整毫米），
+        再选最多 12 对转动时会扫到同一区域的杆；上下次序自动择优，给出柜子最小高度和逐绳裁绳单。
+        若刚改过子杆的上级，请先保存，再到裁绳页重填该绳范围。</span>
+    </span>
+    <span class="btn btn-primary rope-entry-btn">进入裁绳入口</span>
+  </a>
+
   <form method="post" action="{{ url_for('design_edit') }}" id="design-form">
     <fieldset class="weight-box">
       <legend>两种砝码（整件吊饰共用这批，每根杆最多挂一枚）</legend>

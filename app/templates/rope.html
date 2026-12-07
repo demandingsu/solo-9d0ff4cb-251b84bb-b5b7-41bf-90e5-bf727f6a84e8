@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block title %}裁绳与橱窗高度测算 · 纸吊饰配平{% endblock %}
+
+{% macro pair_row(i, a, b) %}
+<div class="row-line pair-row" data-i="{{ i }}">
+  <label class="pair-select">扫碰杆对 <span class="pair-no">{{ i }}</span> · 杆 A
+    <select name="pair-{{ i }}-a" class="pair-a">
+      <option value="">选择杆…</option>
+      {% for r in design.rods %}
+        <option value="{{ r.id }}" {{ 'selected' if a == r.id else '' }}>杆「{{ r.id }}」</option>
+      {% endfor %}
+    </select>
+  </label>
+  <span class="pair-arrow" aria-hidden="true">↔</span>
+  <label class="pair-select">杆 B
+    <select name="pair-{{ i }}-b" class="pair-b">
+      <option value="">选择杆…</option>
+      {% for r in design.rods %}
+        <option value="{{ r.id }}" {{ 'selected' if b == r.id else '' }}>杆「{{ r.id }}」</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="button" class="btn btn-small btn-danger remove-pair">删除此对</button>
+</div>
+{% endmacro %}
+
+{% block content %}
+<section class="panel rope-head">
+  <h2>裁绳与橱窗高度测算</h2>
+  <p class="hint">
+    沿用「<a href="{{ url_for('design_edit') }}">吊饰设计录入</a>」中<strong>已保存</strong>的横杆挂法
+    （当前 {{ design.rods | length if design else 0 }} 根杆、{{ tree.edges | length if tree else 0 }} 条下挂绳）。
+    所有尺寸都填<strong>整毫米</strong>：每条下挂绳填可剪长度的下限/上限；每根杆填它连同纸饰向下占用的高度；
+    再填所有扫碰杆对共用的统一净距。选最多 {{ MAX_ROPE_PAIRS }} 对转动时会扫到同一区域的杆，
+    每对哪根在上都可以，计算会自动择优；改变绳长时，下挂的整支一起升降。
+  </p>
+  <p>
+    <a class="btn btn-ghost" href="{{ url_for('design_edit') }}">← 返回设计页修改挂法</a>
+    <a class="btn btn-ghost" href="{{ url_for('plan_view') }}">去看配重安装单 →</a>
+  </p>
+</section>
+
+{% if state == 'empty' %}
+<section class="panel">
+  <h2>还没有可测算的吊饰设计</h2>
+  <p class="hint">裁绳测算沿用设计页<strong>已保存</strong>的横杆挂法。请先到设计页录入横杆、挂点并保存。</p>
+  <a class="btn btn-primary" href="{{ url_for('design_edit') }}">去设计页录入并保存</a>
+</section>
+
+{% elif state == 'design_error' %}
+<section class="panel panel-bad">
+  <h2>当前保存的挂法不是一棵完整的单根树，无法裁绳测算</h2>
+  <ul class="error-list">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  <p class="hint">请先在设计页修正挂点引用、循环或多根顶杆问题并保存，再回到本页。</p>
+  <a class="btn btn-primary" href="{{ url_for('design_edit') }}">回去修改设计</a>
+</section>
+
+{% else %}
+{% if form_data is not none %}
+  {% set pair_row_count = form_data.get('pair_count', '0') | int %}
+{% elif view is not none %}
+  {% set pair_row_count = [view.pairs | length, 1] | max %}
+{% else %}
+  {% set pair_row_count = 1 %}
+{% endif %}
+
+<form method="post" action="{{ url_for('rope_view') }}" id="rope-form" class="rope-form">
+  <fieldset class="rope-box">
+    <legend>1 · 每条下挂绳可剪的长度范围（整毫米）</legend>
+    <p class="hint">绳对应挂法树里的一条「上杆 → 下挂杆」边；裁剪长度必须落在该范围内。</p>
+    <div class="table-wrap">
+      <table class="data-table rope-table">
+        <thead>
+          <tr><th>#</th><th>下挂绳</th><th>可剪长度下限 (mm)</th><th>可剪长度上限 (mm)</th></tr>
+        </thead>
+        <tbody>
+        {% for e in tree.edges %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td class="rope-edge-name">杆「{{ e.parent }}」 的绳 → 下挂杆「{{ e.child }}」</td>
+            <td><input type="number" step="1" min="0" inputmode="numeric"
+                name="rope-{{ loop.index0 }}-min"
+                value="{% if form_data is not none %}{{ form_data.get('rope-' ~ loop.index0 ~ '-min', '') }}{% elif view.scalars.get('rope-' ~ loop.index0 ~ '-min') is not none %}{{ view.scalars.get('rope-' ~ loop.index0 ~ '-min') }}{% endif %}"
+                placeholder="如 80" required></td>
+            <td><input type="number" step="1" min="0" inputmode="numeric"
+                name="rope-{{ loop.index0 }}-max"
+                value="{% if form_data is not none %}{{ form_data.get('rope-' ~ loop.index0 ~ '-max', '') }}{% elif view.scalars.get('rope-' ~ loop.index0 ~ '-max') is not none %}{{ view.scalars.get('rope-' ~ loop.index0 ~ '-max') }}{% endif %}"
+                placeholder="如 160" required></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="muted">当前设计只有顶杆一根，没有下挂绳。</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </fieldset>
+
+  <fieldset class="rope-box">
+    <legend>2 · 每根杆连纸饰向下占的高度（整毫米）</legend>
+    <p class="hint">从该杆杆线（支点所在水平线）量到杆上纸饰（含挂纸的线）最低点的垂直高度。</p>
+    <div class="height-grid">
+      {% for rid in tree.ids %}
+        <label class="height-cell">杆「{{ rid }}」下占高度 d
+          <input type="number" step="1" min="0" inputmode="numeric"
+            name="rod-h-{{ loop.index0 }}"
+            value="{% if form_data is not none %}{{ form_data.get('rod-h-' ~ loop.index0, '') }}{% elif view.scalars.get('rod-h-' ~ loop.index0) is not none %}{{ view.scalars.get('rod-h-' ~ loop.index0) }}{% endif %}"
+            placeholder="如 40" required>
+        </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset class="rope-box">
+    <legend>3 · 统一净距（整毫米）</legend>
+    <div class="inline-fields">
+      <label class="clearance-field">上方杆连纸饰的最低点 与 下方杆 之间至少留
+        <input type="number" step="1" min="0" inputmode="numeric" name="clearance"
+          value="{% if form_data is not none %}{{ form_data.get('clearance', '') }}{% elif view.scalars.get('clearance') is not none %}{{ view.scalars.get('clearance') }}{% endif %}"
+          placeholder="如 20" required> mm
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset class="rope-box">
+    <legend>4 · 转动时会扫到同一区域的杆对（最多 {{ MAX_ROPE_PAIRS }} 对）</legend>
+    <p class="hint">
+      纸吊饰转动时，若两根杆的扫动区域重叠就选成一对。每对只选杆、不指定上下——
+      计算会在「A 在上 / B 在上」两种次序里选总高更小且能留足净距的一种。不选则只按挂绳范围取最短排布。
+    </p>
+    <div id="pair-rows">
+      {% if form_data is not none %}
+        {% for i in range(pair_row_count) %}
+          {{ pair_row(i, form_data.get('pair-' ~ i ~ '-a', ''),
+                          form_data.get('pair-' ~ i ~ '-b', '')) }}
+        {% endfor %}
+      {% elif view is not none and view.pairs %}
+        {% for p in view.pairs %}
+          {{ pair_row(loop.index0, p.a, p.b) }}
+        {% endfor %}
+      {% else %}
+        {{ pair_row(0, '', '') }}
+      {% endif %}
+    </div>
+    <input type="hidden" name="pair_count" id="pair-count" value="{{ pair_row_count }}">
+    <div class="pair-actions">
+      <button type="button" class="btn btn-small btn-ghost" id="add-pair">＋ 添加扫碰杆对</button>
+      <span class="muted" id="pair-count-hint">已列 {{ pair_row_count }} 行，有效杆对最多 {{ MAX_ROPE_PAIRS }} 对</span>
+    </div>
+    <template id="pair-template">{{ pair_row('__I__', '', '') }}</template>
+  </fieldset>
+
+  <div class="form-actions rope-submit">
+    <button type="submit" class="btn btn-primary">计算最小柜高与裁绳单</button>
+    <span class="muted">提交后在本页给出结果；填不齐或排不出时保留输入并收起旧单。</span>
+  </div>
+
+  {% if errors %}
+  <section class="panel panel-bad rope-errors" id="rope-form-errors" aria-live="assertive">
+    <h2>输入还没填齐或数值有误</h2>
+    <ul class="error-list">
+      {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+    </ul>
+    <p class="hint">上面表单里的内容已原样保留；旧裁绳单已收起，请按提示修改后重新计算。</p>
+  </section>
+  {% endif %}
+</form>
+
+{% if result and result.status == 'ok' %}
+<section class="panel panel-good rope-result" id="rope-result" aria-live="polite">
+  <h2>✅ 最小柜高与对应裁绳单</h2>
+  <div class="rope-hero">
+    <div class="hero-main">
+      <span class="hero-label">从顶杆「{{ result.root_id }}」杆线量到最低点「{{ result.lowest_rod }}」</span>
+      <span class="hero-height">{{ result.min_height }}</span><span class="hero-unit">mm（柜子内高至少这么多）</span>
+    </div>
+    <div class="hero-meta">
+      <span class="meta-chip">统一净距 {{ result.gap }} mm</span>
+      <span class="meta-chip">横杆 {{ result.rod_count }} 根</span>
+      <span class="meta-chip">下挂绳 {{ result.edge_count }} 条</span>
+      <span class="meta-chip">扫碰杆对 {{ result.pair_count }} 对 · 已比较 {{ result.mask_count }} 种上下次序</span>
+    </div>
+  </div>
+
+  <h3>裁绳单（每条绳按“裁剪长度”剪；绳长改变时，其下挂的整支一起升降）</h3>
+  {% if result.cuts %}
+  <div class="table-wrap">
+    <table class="data-table cut-table">
+      <thead>
+        <tr><th>绳号</th><th>下挂绳挂法</th><th>可剪范围 (mm)</th><th>裁剪长度 (mm)</th><th>剪后下杆杆线高度 (mm)</th></tr>
+      </thead>
+      <tbody>
+        {% for c in result.cuts %}
+        <tr>
+          <td class="cut-index">{{ c.index }}</td>
+          <td>上杆「<strong>{{ c.parent }}</strong>」 → 下挂杆「<strong>{{ c.child }}</strong>」</td>
+          <td class="num">{{ c.lo }} ~ {{ c.hi }}</td>
+          <td class="cut-length"><strong>{{ c.cut }}</strong></td>
+          <td class="num">{{ result.positions[c.child] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">当前设计只有顶杆一根，没有需要裁剪的下挂绳；最小总高就是顶杆连纸饰的向下占高。</p>
+  {% endif %}
+
+  <h3>逐杆高度核对（纵向坐标自顶杆杆线向下为 0）</h3>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>杆编号</th><th>杆线高度 y (mm)</th><th>连纸饰向下占高 d (mm)</th><th>该支最低点 y+d (mm)</th><th>备注</th></tr></thead>
+      <tbody>
+        {% for r in result.rod_rows %}
+        <tr class="{{ 'row-lowest' if r.lowest else '' }}">
+          <td><strong>杆「{{ r.id }}」</strong></td>
+          <td class="num">{{ r.y }}</td>
+          <td class="num">{{ r.drop }}</td>
+          <td class="num">{{ r.bottom }}</td>
+          <td>{% if r.lowest %}<span class="tag tag-match">整件最低点（决定最小总高）</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if result.pair_layout %}
+  <h3>扫碰杆对净距核对（上下顺序为全部组合中总高最小的择优结果）</h3>
+  <div class="table-wrap">
+    <table class="data-table pair-check-table">
+      <thead>
+        <tr><th>对</th><th>杆对</th><th>计算采用的上下顺序</th><th>上方杆下占 d_u</th><th>要求杆线间距 d_u+G</th><th>实际杆线间距</th><th>实际净距</th><th>核对</th></tr>
+      </thead>
+      <tbody>
+        {% for p in result.pair_layout %}
+        <tr>
+          <td>{{ p.index }}</td>
+          <td>「{{ p.a }}」 ↔ 「{{ p.b }}」</td>
+          <td>上：杆「<strong>{{ p.upper }}</strong>」<br>下：杆「<strong>{{ p.lower }}</strong>」</td>
+          <td class="num">{{ p.drop_upper }}</td>
+          <td class="num">{{ p.need }}</td>
+          <td class="num">{{ p.line_gap }}</td>
+          <td class="num {{ 'cell-ok' if p.ok else 'cell-bad' }}">{{ p.clearance }}</td>
+          <td>{% if p.ok %}<span class="tag tag-match">✓ 满足（≥ {{ p.gap }}）</span>{% else %}<span class="tag tag-diff">不满足</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <p class="hint result-foot">
+    最小总高 = max(各杆杆线高度 ＋ 该杆连纸饰向下占高) = <strong>{{ result.min_height }} mm</strong>，
+    由杆「{{ result.lowest_rod }}」的最低点决定；裁绳单中每条绳的裁剪长度都是整数毫米且落在教师给定范围内。
+  </p>
+  <div class="form-actions">
+    <button type="button" class="btn btn-ghost" onclick="window.print()">🖨 打印 / 另存裁绳单</button>
+    <a class="btn btn-ghost" href="{{ url_for('rope_view') }}">清空结果视角，重新填写</a>
+    <a class="btn btn-primary" href="{{ url_for('design_edit') }}">回设计页调整挂法</a>
+  </div>
+</section>
+
+{% elif result and result.status == 'infeasible' %}
+<section class="panel panel-bad rope-infeasible" id="rope-infeasible" aria-live="assertive">
+  <h2>⚠️ 按当前填写排不出，旧裁绳单已收起</h2>
+  <p class="reason">{{ result.reason }}</p>
+  <ul class="error-list">
+    {% for d in result.details %}<li>{{ d }}</li>{% endfor %}
+  </ul>
+  <p class="hint">表单中填写的绳长范围、杆下占高、净距与杆对都已保留；请按上面的原因放宽数值、取消部分杆对，
+    或返回<a href="{{ url_for('design_edit') }}">设计页</a>调整挂法后重新计算。</p>
+</section>
+{% endif %}
+{% endif %}
+
+<script src="{{ url_for('static', filename='rope.js') }}"></script>
+{% endblock %}

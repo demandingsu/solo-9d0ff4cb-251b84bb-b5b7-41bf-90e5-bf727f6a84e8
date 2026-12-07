@@ -8,6 +8,8 @@ from flask import current_app, g
 
 KEY_DESIGN = "design"
 KEY_ACTUAL = "actual"
+KEY_ROPE_DRAFT = "rope_draft"
+KEY_ROPE_RESULT = "rope_result"
 
 
 def get_db() -> sqlite3.Connection:
@@ -74,3 +76,20 @@ def load_actual() -> dict | None:
 
 def save_actual(actual: dict) -> None:
     _save(KEY_ACTUAL, actual)
+
+
+def load_rope_draft() -> dict | None:
+    return _load(KEY_ROPE_DRAFT, None)
+
+
+def save_rope_draft(draft: dict) -> None:
+    _save(KEY_ROPE_DRAFT, draft)
+
+
+def load_rope_result() -> dict | None:
+    return _load(KEY_ROPE_RESULT, None)
+
+
+def save_rope_result(result: dict | None) -> None:
+    # None 序列化为 JSON null：表示旧裁绳单已收起
+    _save(KEY_ROPE_RESULT, result)
